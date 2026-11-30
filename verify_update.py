@@ -48,21 +48,18 @@ def verify(early, later):
         again = folder / "Повторное обновление.owl"
         migrate(output, again, data_dir)
         assert fingerprint(read_graph(again)) == expected_digest
-        # Новая рабочая сущность должна потребовать сверки, а не исчезнуть из результата.
+        # Новая рабочая сущность обновляется вместе с остальной моделью.
         modified = read_graph(later)
         modified.add((URIRef("http://company.classification/ltm#work_custom"), RDF.type, OWL.Class))
         unknown = folder / "Изменённая рабочая модель.owl"
         modified.serialize(unknown, format="xml")
-        rejected = folder / "Не должен появиться.owl"
-        try:
-            migrate(unknown, rejected, data_dir)
-        except ValueError as error:
-            assert "Структура отличается" in str(error)
-            assert str(unknown.resolve()) in str(error)
-            assert "IRI онтологий:" in str(error)
-        else:
-            raise AssertionError("Неизвестные изменения проигнорированы")
-        assert not rejected.exists()
+        updated = folder / "Обновлённая рабочая модель.owl"
+        migrate(unknown, updated, data_dir)
+        extended = read_graph(updated)
+        custom = (URIRef("http://company.classification/ltm#work_custom"), RDF.type, OWL.Class)
+        assert custom in extended
+        extended.remove(custom)
+        assert fingerprint(extended) == expected_digest
         legacy_dir = folder / "Исходные TSV"
         legacy_dir.mkdir()
         for path in HERE.glob("*.tsv"):
@@ -78,7 +75,7 @@ def verify(early, later):
                 pass
             else:
                 raise AssertionError("Ошибочные кортежи приняты")
-    print("PASS: 7 версий с кортежами без TSV, повторный запуск, совместимость TSV, проверка синтаксиса и сохранность исходников.")
+    print("PASS: 7 версий, дополнительный рабочий класс, повторный запуск, TSV, синтаксис и сохранность исходников.")
 
 
 if __name__ == "__main__":

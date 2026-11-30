@@ -15,7 +15,7 @@ from rdflib.plugins.serializers.nt import _nt_row
 
 HERE = Path(__file__).resolve().parent
 NAME_PROPERTIES = {RDFS.label, RDFS.comment}
-SCRIPT_VERSION = "2026-11-30.4"
+SCRIPT_VERSION = "2026-11-30.5"
 
 
 def table_text(path):
@@ -130,6 +130,89 @@ def read_graph(path):
     return Graph().parse(path, format="xml")
 
 
+def optional_rows(data_dir, name):
+    path = data_dir / f"{name}.tsv"
+    if path.exists() or path.with_suffix(".txt").exists():
+        return rows(path)
+    return []
+
+
+def apply_historical_patch(graph, patch_rows):
+    """Применить историческую правку, если её исходные тройки есть в модели.
+
+    Дополнительные сущности и аннотации не мешают такой локальной правке.
+    Если подходящего патча нет, замены IRI, подписей и удаления выполняются
+    самостоятельно в основном алгоритме.
+    """
+    versions = defaultdict(list)
+    for row in patch_rows:
+        versions[row["version"]].append(row)
+    best = None
+    for version, changes in versions.items():
+        parsed = {}
+        for action in ("remove", "add"):
+            text = "\n".join(row["triple"] for row in changes if row["action"] == action)
+            context = {label: BNode(label) for label in re.findall(r"_:([A-Za-z0-9_]+)", text)}
+            parsed[action] = Graph().parse(data=text, format="nt", bnode_context=context) if text else Graph()
+        removed = parsed["remove"]
+        if removed and all(triple in graph for triple in removed):
+            if best is None or len(removed) > len(best[1]["remove"]):
+                best = version, parsed
+    if best is None:
+        return "0"
+    version, parsed = best
+    for triple in parsed["remove"]:
+        graph.remove(triple)
+    for triple in parsed["add"]:
+        graph.add(triple)
+    # История включает перенос шести свойств аннотаций из /signals в /ltm.
+    # Переносим и дополнительные аннотации этих свойств, включая их подписи.
+    introduced = defaultdict(list)
+    for subject in parsed["add"].subjects(RDF.type, OWL.AnnotationProperty):
+        introduced[str(subject).rsplit("#", 1)[-1]].append(subject)
+    annotation_moves = {}
+    for subject in parsed["remove"].subjects(RDF.type, OWL.AnnotationProperty):
+        targets = introduced.get(str(subject).rsplit("#", 1)[-1], ())
+        if len(targets) == 1:
+            annotation_moves[str(subject)] = str(targets[0])
+    if annotation_moves:
+        translated = rename(graph, annotation_moves)
+        graph.remove((None, None, None))
+        for triple in translated:
+            graph.add(triple)
+    return version
+
+
+def remove_entities(graph, deleted):
+    """Удалить сущности и затрагивающие их анонимные аксиомы целиком."""
+    by_term = defaultdict(set)
+    for triple in graph:
+        for term in triple:
+            by_term[term].add(triple)
+            if isinstance(term, Literal) and term.datatype:
+                by_term[term.datatype].add(triple)
+    # Именованные правила и групповые аксиомы также удаляются целиком,
+    # когда их тело, заголовок или список ссылается на удалённую сущность.
+    axiom_types = {URIRef("http://www.w3.org/2003/11/swrl#Imp"), OWL.Axiom,
+                   OWL.AllDisjointClasses, OWL.AllDisjointProperties, OWL.AllDifferent,
+                   OWL.NegativePropertyAssertion, RDF.Statement}
+    axiom_nodes = {subject for kind in axiom_types for subject in graph.subjects(RDF.type, kind)}
+    doomed = set(deleted)
+    pending = list(deleted)
+    while pending:
+        node = pending.pop()
+        for triple in by_term.get(node, ()):
+            for term in triple:
+                if (isinstance(term, BNode) or term in axiom_nodes) and term not in doomed:
+                    doomed.add(term)
+                    pending.append(term)
+    removed = set()
+    for node in doomed:
+        removed.update(by_term.get(node, ()))
+    for triple in removed:
+        graph.remove(triple)
+
+
 def migrate(input_path, output_path, data_dir):
     if input_path.resolve() == output_path.resolve():
         raise ValueError("Для результата нужен отдельный путь.")
@@ -139,66 +222,82 @@ def migrate(input_path, output_path, data_dir):
     for row in rows(data_dir / "iri.tsv"):
         old, new = row["old_iri"], row["new_iri"]
         if old in mapping or old == new:
-            raise ValueError(f"Повтор или тождественная замена в iri.tsv: {old}")
+            raise ValueError(f"Повтор или тождественная замена в iri.txt: {old}")
         mapping[old] = new
     if set(mapping) & set(mapping.values()):
-        raise ValueError("iri.tsv должен содержать сразу конечные IRI.")
+        raise ValueError("iri.txt должен содержать сразу конечные IRI.")
 
     source = read_graph(input_path)
     if list(source.triples((None, OWL.imports, None))):
         raise ValueError("Обнаружены импорты. Этот комплект рассчитан на самостоятельную ЛТМ.")
+    used_iris = {str(term) for triple in source for term in triple if isinstance(term, URIRef)}
+    changed_iris = len(used_iris.intersection(mapping))
+    current = canonical(rename(source, mapping))
 
-    renamed = rename(source, mapping)
-    current = structure(renamed)
-    digest = fingerprint(current)
-    versions = [row for row in rows(data_dir / "versions.tsv") if row["structure_sha256"] == digest]
-    if not versions:
-        ontologies = sorted(repr(str(iri)) for iri in source.subjects(RDF.type, OWL.Ontology))
-        raise ValueError("Структура отличается от сохранённых версий. Результат не записан.\n"
-                         f"Файл модели: {input_path.resolve()}\n"
-                         f"Папка таблиц: {data_dir.resolve()}\n"
-                         f"IRI онтологий: {', '.join(ontologies) or 'не объявлены'}\n"
-                         f"SHA-256 структуры: {digest}. Нужна сверка этой рабочей копии.")
-    version = versions[0]
-    patches = [row for row in rows(data_dir / "structure_patches.tsv")
-               if row["version"] == version["version"]]
-    for action in ("remove", "add"):
-        triples = [row["triple"] for row in patches if row["action"] == action]
-        text = "\n".join(triples)
-        context = {label: BNode(label) for label in re.findall(r"_:([A-Za-z0-9_]+)", text)}
-        changes = Graph().parse(data=text, format="nt", bnode_context=context) if triples else Graph()
-        for triple in changes:
-            if action == "remove":
-                if triple not in current:
-                    raise ValueError("Патч не соответствует структуре входной модели.")
-                current.remove(triple)
-            else:
-                current.add(triple)
+    deleted = set()
+    for row in rows(data_dir / "deleted.tsv"):
+        deleted.add(URIRef(row["iri"]))
+        deleted.add(URIRef(mapping.get(row["iri"], row["iri"])))
+    removed_entities = len(deleted & {term for triple in current for term in triple})
+    # Исторические патчи дополняют простые замены, когда подходят локально.
+    # Контрольная сумма всей рабочей модели не является условием запуска.
+    patch = apply_historical_patch(current, optional_rows(data_dir, "structure_patches"))
+    remove_entities(current, deleted)
 
+    names = defaultdict(set)
     for row in rows(data_dir / "names.tsv"):
         datatype = URIRef(row["datatype"]) if row["datatype"] else None
         value = Literal(row["value"], lang=row["language"] or None,
                         datatype=datatype, normalize=False)
-        current.add((URIRef(row["iri"]), URIRef(row["property"]), value))
-    deleted = {URIRef(row["iri"]) for row in rows(data_dir / "deleted.tsv")}
+        names[URIRef(row["iri"])].add((URIRef(row["property"]), value))
+    present = {term for triple in current for term in triple if isinstance(term, URIRef)}
+    matched_names = names.keys() & present
+    for subject in matched_names:
+        current.remove((subject, RDFS.comment, None))
+        current.remove((subject, RDFS.label, None))
+        for predicate, value in names[subject]:
+            current.add((subject, predicate, value))
+    # Для сущностей вне реестра переносим имеющиеся comment в label
+    # с сохранением текста, языка и типа литерала.
+    for subject, _, value in list(current.triples((None, RDFS.comment, None))):
+        current.remove((subject, RDFS.comment, value))
+        current.add((subject, RDFS.label, value))
+
+    remaining_iris = {str(term) for triple in current for term in triple if isinstance(term, URIRef)}
+    if remaining_iris.intersection(mapping):
+        raise ValueError("В результате сохранились прежние IRI из таблицы замен.")
     if any(term in deleted for triple in current for term in triple):
         raise ValueError("В результате сохранилась ссылка на удалённую сущность.")
-    if fingerprint(current) != version["target_sha256"]:
-        raise ValueError("Итог не совпадает с проверенной актуальной ЛТМ.")
+    for subject in matched_names:
+        actual = {(predicate, value) for _, predicate, value in current.triples((subject, None, None))
+                  if predicate in NAME_PROPERTIES}
+        if actual != names[subject]:
+            raise ValueError(f"Ошибка обновления наименований у {subject}.")
 
     current.bind("ltm", "http://company.classification/ltm#")
     current.bind("owl", OWL)
     current.bind("rdfs", RDFS)
+    digest = fingerprint(current)
     raw = current.serialize(format="xml", encoding="utf-8")
     roundtrip = Graph().parse(data=raw, format="xml")
-    if fingerprint(roundtrip) != version["target_sha256"]:
+    if fingerprint(roundtrip) != digest:
         raise ValueError("Ошибка проверки сериализованного RDF/XML.")
     # Режим xb защищает существующий файл даже при одновременном запуске.
     with output_path.open("xb") as stream:
         stream.write(raw)
-    print(f"Версия структуры: {version['version']}")
+    known_types = {OWL.Class, OWL.ObjectProperty, OWL.DatatypeProperty}
+    unknown = sorted({str(subject) for kind in known_types for subject in current.subjects(RDF.type, kind)
+                      if isinstance(subject, URIRef) and subject not in names})
     print(f"Результат: {output_path.resolve()}")
-    print(f"RDF-троек: {len(current)}. Полное совпадение с актуальной самостоятельной ЛТМ подтверждено.")
+    print(f"Заменено IRI: {changed_iris}. Обновлено наименований сущностей: {len(matched_names)}.")
+    print(f"Удалено IRI из таблицы удалений: {removed_entities}.")
+    print(f"Исторические правки: {patch}.")
+    print(f"Сущностей вне таблицы наименований: {len(unknown)}.")
+    for iri in unknown:
+        print(f"  {iri}")
+    print(f"Обновление завершено. RDF-троек: {len(current)}.")
+    if any(row["target_sha256"] == digest for row in optional_rows(data_dir, "versions")):
+        print("Результат совпадает с сохранённой актуальной самостоятельной ЛТМ.")
 
 
 def main():
