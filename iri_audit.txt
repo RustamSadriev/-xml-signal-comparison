@@ -1,0 +1,29 @@
+Проверка опубликованной таблицы iri.txt — 30 ноября 2026 года
+
+old_iri содержит адреса нескольких исторических версий самостоятельной ЛТМ.
+В таблице 1913 уникальных исходных адресов. Каждый ведёт сразу к конечному адресу.
+Повторяющихся old_iri, тождественных замен, цепочек и циклов нет.
+Конечных актуальных IRI сущностей в столбце old_iri нет.
+Все 1913 исходных адресов подтверждены сохранёнными моделями и промежуточным этапом.
+Адресов из реконструированного этапа после 21 замены: 4.
+
+Самая ранняя Signals содержит 929 сущностей.
+Девять удалённых сущностей присутствуют в журнале удалений.
+Все 920 сохранённых сущностей сопоставлены с актуальными IRI один к одному.
+Типы классов, объектных свойств и свойств данных при сопоставлении совпадают.
+Сущностей с фрагментами class_/attr_/link_/attribute_ уже в ранней Signals: 7.
+Их исходные адреса:
+http://company.classification/asutp#attr_has-name
+http://company.classification/asutp#attr_has-value
+http://company.classification/asutp#class_object_pressure-sensor
+http://company.classification/asutp#class_signal_load-mode
+http://company.classification/asutp#class_signal_switched-on
+http://company.classification/asutp#link_used-in
+http://company.classification/asutp#link_used-in-system
+
+Два отсутствующих в актуальной модели конечных адреса относятся к удалениям:
+http://company.classification/ltm#attr_measurement-limit
+http://company.classification/ltm#class_object_platform
+
+Эти строки поддерживают историю переименования. Удаления применяются следующим шагом.
+PASS — происхождение адресов, конечные IRI, полнота ранней Signals и типы сущностей.
