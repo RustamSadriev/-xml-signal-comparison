@@ -23,7 +23,8 @@ structure_patches.txt — точные удаления и добавления 
 versions.txt — контрольные суммы для справочного сравнения с целевым графом.
 requirements.txt — зависимость Python.
 build_data.py — подготовка данных. verify_update.py, verify_encoding.py
-и verify_flexible.py — проверки миграции, кодировок и рабочих дополнений.
+verify_flexible.py и verify_legacy.py — проверки миграции, кодировок,
+рабочих дополнений и самой ранней Signals.
 
 Пять таблиц теперь представлены списками кортежей в обычных файлах TXT.
 Откройте файл через Raw на GitHub, скопируйте весь текст и сохраните его
@@ -70,7 +71,15 @@ build_data.py — подготовка данных. verify_update.py, verify_en
 
 Как обновляется рабочая модель
 
-Версия скрипта 2026-11-30.5 применяет известные замены по полным IRI.
+Версия скрипта 2026-11-30.6 предназначена в том числе для исходной Signals,
+в которой ещё встречаются building, onComand, start и другие старые фрагменты.
+Сначала исторические пространства company.classification и
+transneft.classification для signals, ltm и старых вкраплений asutp
+приводятся к http://company.classification с тем же путём и фрагментом.
+Обрабатываются схемы http и https. Затем применяются известные замены
+полных IRI из таблицы. Эта подготовка касается IRI в декларациях,
+ссылках, предикатах и типах литералов. Число таких исправлений выводится
+в строке «Приведено старых IRI пространств имён».
 Отсутствующие старые IRI пропускаются. Дополнительные рабочие классы,
 связи, ограничения и метаданные включаются в результат.
 Для имеющихся сущностей из names.txt устанавливаются согласованные метки.
@@ -115,10 +124,11 @@ python -B build_data.py "early/Signals_renamed.owl" "later/Signals_renamed.owl"
 python -B verify_update.py "early/Signals_renamed.owl" "later/Signals_renamed.owl"
 python -B verify_encoding.py
 python -B verify_flexible.py "early/Signals_renamed.owl"
+python -B verify_legacy.py "early/Signals_renamed.owl"
 
 Ранняя копия имеет SHA-256 013ce0b54177d9745bf025660e85b10e2b86b914f1f33ea935f219d169e5f480.
 Следующая копия имеет SHA-256 ef2047e6236c6ad78708e0a73381b95fe62bd9068dcab422d52434fd164f1549.
 Для замены IRI, наименований и удаления сущностей нужны update_ltm.py,
 iri.txt, names.txt, deleted.txt и установленный RDFLib из requirements.txt.
 structure_patches.txt и versions.txt дополняют исторические правки и отчёт.
-Ранее скачанные таблицы подходят к версии 2026-11-30.5.
+Ранее скачанные таблицы подходят к версии 2026-11-30.6.

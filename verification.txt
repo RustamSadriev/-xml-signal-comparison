@@ -97,3 +97,19 @@ PASS — версия 2026-11-30.4 и запуск через CLI.
 
 PASS — verify_update.py, verify_flexible.py и verify_encoding.py.
 Конкретная рабочая модель пользователя не была доступна для проверки.
+
+Дополнение — версия 2026-11-30.6, исходная Signals
+
+Проверен самый ранний сохранённый исходник с 9350 RDF-тройками и IRI
+http://company.classification/signals, содержащий building, onComand, start.
+Для старых пространств signals, ltm и asutp поддержаны исторические
+домены company.classification и transneft.classification, схемы http и https.
+Четыре варианта пространств после нормализации дали точный исходный RDF-граф.
+Вариант https://transneft.classification реально запущен через CLI
+командой update_ltm.py Signals.owl ltm_fresh.owl.
+Нормализовано 936 IRI, заменено 923 IRI по таблице, удалены девять сущностей.
+Выходной граф содержит 9249 троек и совпадает с актуальной самостоятельной ЛТМ.
+Классы Включить и Запустить проверены отдельно и сохранили разные IRI.
+Команда проверки — python -B verify_legacy.py early/Signals_renamed.owl
+PASS — исходная Signals, старые фрагменты, исторические пространства и CLI.
+Конкретная рабочая копия пользователя в этой сессии не передавалась.

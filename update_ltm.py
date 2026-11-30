@@ -7,6 +7,7 @@ import re
 from collections import defaultdict
 from io import StringIO
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from rdflib import BNode, Graph, Literal, RDF, RDFS, URIRef, OWL
 from rdflib.compare import to_canonical_graph
@@ -15,7 +16,7 @@ from rdflib.plugins.serializers.nt import _nt_row
 
 HERE = Path(__file__).resolve().parent
 NAME_PROPERTIES = {RDFS.label, RDFS.comment}
-SCRIPT_VERSION = "2026-11-30.5"
+SCRIPT_VERSION = "2026-11-30.6"
 
 
 def table_text(path):
@@ -113,6 +114,25 @@ def rename(graph, mapping):
     for triple in graph:
         result.add(tuple(replace(term) for term in triple))
     return result
+
+
+def normalize_legacy_namespaces(graph):
+    """Привести исторические пространства имён Signals к адресам таблиц."""
+    terms = {term for triple in graph for term in triple if isinstance(term, URIRef)}
+    terms.update(term.datatype for triple in graph for term in triple
+                 if isinstance(term, Literal) and term.datatype)
+    aliases = {}
+    for term in terms:
+        parts = urlsplit(str(term))
+        if (parts.scheme not in {"http", "https"}
+                or parts.netloc.lower() not in {"company.classification", "transneft.classification"}
+                or parts.path.rstrip("/") not in {"/signals", "/ltm", "/asutp"}
+                or parts.query):
+            continue
+        normalized = urlunsplit(("http", "company.classification", parts.path.rstrip("/"), "", parts.fragment))
+        if str(term) != normalized:
+            aliases[str(term)] = normalized
+    return rename(graph, aliases), len(aliases)
 
 
 def structure(graph):
@@ -230,6 +250,7 @@ def migrate(input_path, output_path, data_dir):
     source = read_graph(input_path)
     if list(source.triples((None, OWL.imports, None))):
         raise ValueError("Обнаружены импорты. Этот комплект рассчитан на самостоятельную ЛТМ.")
+    source, namespace_changes = normalize_legacy_namespaces(source)
     used_iris = {str(term) for triple in source for term in triple if isinstance(term, URIRef)}
     changed_iris = len(used_iris.intersection(mapping))
     current = canonical(rename(source, mapping))
@@ -289,6 +310,7 @@ def migrate(input_path, output_path, data_dir):
     unknown = sorted({str(subject) for kind in known_types for subject in current.subjects(RDF.type, kind)
                       if isinstance(subject, URIRef) and subject not in names})
     print(f"Результат: {output_path.resolve()}")
+    print(f"Приведено старых IRI пространств имён: {namespace_changes}.")
     print(f"Заменено IRI: {changed_iris}. Обновлено наименований сущностей: {len(matched_names)}.")
     print(f"Удалено IRI из таблицы удалений: {removed_entities}.")
     print(f"Исторические правки: {patch}.")
