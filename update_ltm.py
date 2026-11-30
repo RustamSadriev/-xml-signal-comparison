@@ -5,6 +5,7 @@ import csv
 import hashlib
 import re
 from collections import defaultdict
+from io import StringIO
 from pathlib import Path
 
 from rdflib import BNode, Graph, Literal, RDF, RDFS, URIRef, OWL
@@ -16,11 +17,24 @@ HERE = Path(__file__).resolve().parent
 NAME_PROPERTIES = {RDFS.label, RDFS.comment}
 
 
+def table_text(path):
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            return raw.decode("cp1251")
+        except UnicodeDecodeError as error:
+            raise ValueError(f"Не удалось прочитать {path.name}. Сохраните файл в UTF-8.") from error
+
+
 def rows(path):
     tuple_path = path.with_suffix(".txt")
     if tuple_path.exists():
         try:
-            table = ast.literal_eval(tuple_path.read_text(encoding="utf-8-sig"))
+            table = ast.literal_eval(table_text(tuple_path))
         except (ValueError, SyntaxError) as error:
             raise ValueError(f"Ошибка записи кортежей в {tuple_path.name}: {error}") from error
         if not isinstance(table, (list, tuple)) or not table:
@@ -36,8 +50,7 @@ def rows(path):
                 raise ValueError(f"Ошибка в кортеже {index} файла {tuple_path.name}.")
             result.append(dict(zip(fields, values)))
         return result
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        return list(csv.DictReader(stream, delimiter="\t"))
+    return list(csv.DictReader(StringIO(table_text(path), newline=""), delimiter="\t"))
 
 
 def canonical(graph):
