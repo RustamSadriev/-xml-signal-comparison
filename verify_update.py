@@ -58,6 +58,8 @@ def verify(early, later):
             migrate(unknown, rejected, data_dir)
         except ValueError as error:
             assert "Структура отличается" in str(error)
+            assert str(unknown.resolve()) in str(error)
+            assert "IRI онтологий:" in str(error)
         else:
             raise AssertionError("Неизвестные изменения проигнорированы")
         assert not rejected.exists()

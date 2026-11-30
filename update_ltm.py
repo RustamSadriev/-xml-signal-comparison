@@ -15,6 +15,7 @@ from rdflib.plugins.serializers.nt import _nt_row
 
 HERE = Path(__file__).resolve().parent
 NAME_PROPERTIES = {RDFS.label, RDFS.comment}
+SCRIPT_VERSION = "2026-11-30.4"
 
 
 def table_text(path):
@@ -144,11 +145,6 @@ def migrate(input_path, output_path, data_dir):
         raise ValueError("iri.tsv должен содержать сразу конечные IRI.")
 
     source = read_graph(input_path)
-    ontologies = set(source.subjects(RDF.type, OWL.Ontology))
-    if len(ontologies) != 1 or any(str(iri) not in {
-        "http://company.classification/ltm", "http://company.classification/signals"
-    } for iri in ontologies):
-        raise ValueError("Ожидается самостоятельная ЛТМ с IRI /ltm или /signals.")
     if list(source.triples((None, OWL.imports, None))):
         raise ValueError("Обнаружены импорты. Этот комплект рассчитан на самостоятельную ЛТМ.")
 
@@ -157,7 +153,11 @@ def migrate(input_path, output_path, data_dir):
     digest = fingerprint(current)
     versions = [row for row in rows(data_dir / "versions.tsv") if row["structure_sha256"] == digest]
     if not versions:
-        raise ValueError("Структура отличается от сохранённых версий. Результат не записан. "
+        ontologies = sorted(repr(str(iri)) for iri in source.subjects(RDF.type, OWL.Ontology))
+        raise ValueError("Структура отличается от сохранённых версий. Результат не записан.\n"
+                         f"Файл модели: {input_path.resolve()}\n"
+                         f"Папка таблиц: {data_dir.resolve()}\n"
+                         f"IRI онтологий: {', '.join(ontologies) or 'не объявлены'}\n"
                          f"SHA-256 структуры: {digest}. Нужна сверка этой рабочей копии.")
     version = versions[0]
     patches = [row for row in rows(data_dir / "structure_patches.tsv")
@@ -206,11 +206,12 @@ def main():
     parser.add_argument("input", type=Path, help="Старая самостоятельная модель в RDF/XML")
     parser.add_argument("output", type=Path, help="Новый файл RDF/XML для Protégé")
     parser.add_argument("--data", type=Path, default=HERE, help="Папка текстовых таблиц")
+    parser.add_argument("--version", action="version", version=SCRIPT_VERSION)
     args = parser.parse_args()
     try:
         migrate(args.input, args.output, args.data)
     except (ValueError, OSError) as error:
-        parser.exit(1, f"Ошибка: {error}\n")
+        parser.exit(1, f"Ошибка (скрипт {SCRIPT_VERSION}): {error}\n")
 
 
 if __name__ == "__main__":
