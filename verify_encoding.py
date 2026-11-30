@@ -1,4 +1,5 @@
 """Проверить чтение таблиц после сохранения в Windows-1251 и Unicode."""
+import argparse
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,7 +9,7 @@ sys.path[:0] = [str(path) for path in (HERE.parent / "iri_packages").glob("*.whl
 from update_ltm import fingerprint, migrate, read_graph, rows
 
 
-def verify():
+def verify(early):
     with TemporaryDirectory(prefix="ltm encoding ") as temp:
         folder = Path(temp)
         for encoding in ("utf-8", "utf-8-sig", "cp1251", "utf-16"):
@@ -28,7 +29,7 @@ def verify():
         sample = folder / "sample.tsv"
         sample.write_bytes("iri\tname\nexample\tНаименование\n".encode("cp1251"))
         assert rows(sample) == [{"iri": "example", "name": "Наименование"}]
-        source = HERE.parent / "2026-11-26-ltm-iri-final/Signals_final.owl"
+        source = early
         target = HERE.parent / "2026-11-26-ltm-mpsa-catalog/set-1/LTM.owl"
         output = folder / "LTM_updated.owl"
         migrate(source, output, ansi)
@@ -37,4 +38,6 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("early", type=Path)
+    verify(parser.parse_args().early)

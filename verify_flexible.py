@@ -47,7 +47,7 @@ def verify(early):
         for name in ("iri", "names", "deleted"):
             shutil.copyfile(HERE / f"{name}.txt", data_dir / f"{name}.txt")
         tiny = Graph()
-        building = URIRef("http://company.classification/ltm#building")
+        building = URIRef("http://company.classification/signals#building")
         final_building = URIRef(mapping[str(building)])
         tiny.add((building, RDF.type, OWL.Class))
         tiny.add((building, RDFS.comment, Literal("Здание")))

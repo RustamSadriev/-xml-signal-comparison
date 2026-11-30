@@ -78,14 +78,19 @@ def build(early, later):
 
     mapping = {iri: final(iri) for iri in edges}
     mapping = {old: new for old, new in mapping.items() if old != new}
+    original = read_graph(early)
+    source_iris = {str(term) for triple in original for term in triple if isinstance(term, URIRef)}
+    source_mapping = {old: new for old, new in mapping.items() if old in source_iris}
     target_names = defaultdict(list)
     for subject, value in target.subject_objects(RDFS.label):
         target_names[str(subject)].append(str(value))
     write_table("iri.tsv", ["old_iri", "new_iri", "name"], [
         dict(old_iri=old, new_iri=new,
              name=" | ".join(sorted(target_names[new])) or "Удалённая сущность или IRI онтологии")
-        for old, new in sorted(mapping.items())
+        for old, new in sorted(source_mapping.items())
     ])
+    (HERE / "pairs_signals_original.txt").write_text(
+        "".join(f"{old} -> {new}\n" for old, new in sorted(source_mapping.items())), encoding="utf-8")
     deletions = []
     for row in table(COMMENTS / "removed_entities.tsv"):
         aliases = {row["IRI в ранней модели"], row["IRI перед заменой comment"]} - {""}
@@ -136,7 +141,7 @@ def build(early, later):
                                   old_names_json=json.dumps(sorted(old_names[str(subject)]), ensure_ascii=False)))
     name_rows.sort(key=lambda row: (row["iri"], row["property"], row["value"], row["language"]))
     write_table("names.tsv", ["iri", "property", "value", "language", "datatype", "old_names_json"], name_rows)
-    print(f"IRI aliases {len(mapping)}, names {len(name_rows)}, deleted aliases {len(deletions)}, patch rows {len(patches)}")
+    print(f"Original Signals IRI pairs {len(source_mapping)}, names {len(name_rows)}, deleted aliases {len(deletions)}, patch rows {len(patches)}")
 
 
 if __name__ == "__main__":

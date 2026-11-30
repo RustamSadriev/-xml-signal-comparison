@@ -1,4 +1,4 @@
-"""Проверить миграцию всех сохранённых самостоятельных версий ЛТМ."""
+"""Проверить обновление исходной Signals и повторный запуск результата."""
 import argparse
 import shutil
 import sys
@@ -12,14 +12,9 @@ from rdflib import RDF, RDFS, OWL, URIRef
 from update_ltm import fingerprint, migrate, read_graph, rows
 
 
-def verify(early, later):
+def verify(early):
     expected = read_graph(RESULTS / "2026-11-26-ltm-mpsa-catalog/set-1/LTM.owl")
-    sources = [early, later,
-               RESULTS / "2026-11-26-ltm-iri-step1/Signals_iri_step1.owl",
-               RESULTS / "2026-11-26-ltm-iri-step2/Signals_iri_step2.owl",
-               RESULTS / "2026-11-26-ltm-iri-final/Signals_final.owl",
-               RESULTS / "2026-11-26-ltm-comments/Signals_comments.owl",
-               RESULTS / "2026-11-26-ltm-mpsa-catalog/set-1/LTM.owl"]
+    sources = [early, RESULTS / "2026-11-26-ltm-mpsa-catalog/set-1/LTM.owl"]
     expected_digest = fingerprint(expected)
     with TemporaryDirectory(prefix="ltm update проверка ") as temp:
         folder = Path(temp)
@@ -49,7 +44,7 @@ def verify(early, later):
         migrate(output, again, data_dir)
         assert fingerprint(read_graph(again)) == expected_digest
         # Новая рабочая сущность обновляется вместе с остальной моделью.
-        modified = read_graph(later)
+        modified = read_graph(early)
         modified.add((URIRef("http://company.classification/ltm#work_custom"), RDF.type, OWL.Class))
         unknown = folder / "Изменённая рабочая модель.owl"
         modified.serialize(unknown, format="xml")
@@ -65,7 +60,7 @@ def verify(early, later):
         for path in HERE.glob("*.tsv"):
             shutil.copyfile(path, legacy_dir / path.name)
         fallback = folder / "Результат из TSV.owl"
-        migrate(later, fallback, legacy_dir)
+        migrate(early, fallback, legacy_dir)
         assert fingerprint(read_graph(fallback)) == expected_digest
         for invalid in ("[('field',), ('a', 'b')]", "[('field',), (123,)]", "open('file')"):
             (folder / "invalid.txt").write_text(invalid, encoding="utf-8")
@@ -75,12 +70,11 @@ def verify(early, later):
                 pass
             else:
                 raise AssertionError("Ошибочные кортежи приняты")
-    print("PASS: 7 версий, дополнительный рабочий класс, повторный запуск, TSV, синтаксис и сохранность исходников.")
+    print("PASS: исходная Signals, дополнительный рабочий класс, повторный запуск, TSV, синтаксис и сохранность исходников.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("early", type=Path)
-    parser.add_argument("later", type=Path)
     args = parser.parse_args()
-    verify(args.early, args.later)
+    verify(args.early)

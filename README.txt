@@ -10,15 +10,15 @@ results/2026-11-26-ltm-mpsa-catalog/set-1/LTM.owl, коммит e6cca410.
 Скопируйте файлы в одну папку.
 
 update_ltm.py — текст скрипта Python, выполняющий обновление.
-iri.txt — 1913 прежних полных IRI с конечными адресами и наименованиями.
-Это совокупность вариантов адресов нескольких версий. Один класс может
-иметь несколько прежних адресов. Например, signals#building и ltm#building
-ведут к одному конечному ltm#class_object_building. Адреса с class_, attr_
-и link_ в old_iri также могут быть промежуточными. Для ранней Signals
-используются 923 строки накопленного журнала. Сверка происхождения
-всех 1913 адресов приведена в iri_audit.txt, код проверки — audit_iri.py.
-Замены применяются к RDF-узлам, включая
-предикаты, ссылки в ограничениях, списках и SWRL.
+iri.txt — 923 пары полных IRI именно исходной старой Signals.
+Каждый old_iri проверен по её RDF-графу. Конечные адреса получены
+композицией сохранённых журналов pairs и последующих согласованных замен.
+pairs_signals_original.txt — те же пары в формате старый IRI -> конечный IRI.
+Например, signals#fireAlarm ведёт к ltm#class_signals_signal_fire-alarm-trigger.
+Полный адрес class_signal_fire-alarm был промежуточным и исключён из old_iri.
+Код подготовки — build_data.py. Проверка каждой левой части — audit_iri.py.
+Результат сверки сохранён в iri_audit.txt.
+Замены применяются к RDF-узлам, включая предикаты, ограничения, списки и SWRL.
 names.txt — 926 конечных меток с IRI, языком, типом литерала и прежними
 вариантами подписей. Каждая метка записана отдельной строкой.
 deleted.txt — девять удалённых сущностей, всего 20 вариантов их IRI.
@@ -99,9 +99,10 @@ IRI, подписей и удаления по таблицам продолжа
 Контрольные суммы используются для итогового справочного сравнения.
 При сериализации проверяется сохранность обработанного RDF-графа.
 
-Скрипт проверен на обоих присланных Signals_renamed.owl, первом и втором
-этапах замены IRI, Signals_final.owl, Signals_comments.owl и текущей LTM.owl.
-Для этих семи снимков результат совпадает с актуальной самостоятельной ЛТМ.
+Текущая таблица предназначена для самого раннего Signals_renamed.owl
+с IRI онтологии http://company.classification/signals. Обновление этой
+копии даёт актуальную самостоятельную ЛТМ. Проверены также исторические
+варианты доменов и схем адресов этой исходной модели и повторный запуск.
 Также проверены рабочая копия с дополнительным классом и метаданными,
 частичная модель и повторное обновление результата.
 Конкретный файл с рабочей машины пользователя в этой сессии был недоступен.
@@ -126,8 +127,9 @@ IRI, подписей и удаления по таблицам продолжа
 Из этой папки выполните команды, указав два исходных вложения.
 
 python -B build_data.py "early/Signals_renamed.owl" "later/Signals_renamed.owl"
-python -B verify_update.py "early/Signals_renamed.owl" "later/Signals_renamed.owl"
-python -B verify_encoding.py
+python -B audit_iri.py "early/Signals_renamed.owl"
+python -B verify_update.py "early/Signals_renamed.owl"
+python -B verify_encoding.py "early/Signals_renamed.owl"
 python -B verify_flexible.py "early/Signals_renamed.owl"
 python -B verify_legacy.py "early/Signals_renamed.owl"
 
@@ -136,4 +138,5 @@ python -B verify_legacy.py "early/Signals_renamed.owl"
 Для замены IRI, наименований и удаления сущностей нужны update_ltm.py,
 iri.txt, names.txt, deleted.txt и установленный RDFLib из requirements.txt.
 structure_patches.txt и versions.txt дополняют исторические правки и отчёт.
-Ранее скачанные таблицы подходят к версии 2026-11-30.6.
+Для перехода от исходной Signals используйте текущий iri.txt из этой папки
+вместе со скриптом версии 2026-11-30.6.

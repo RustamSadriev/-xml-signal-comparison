@@ -1,6 +1,5 @@
 """Сверить происхождение old_iri и конечные адреса по истории самостоятельной ЛТМ."""
 import argparse
-import csv
 import sys
 from pathlib import Path
 
@@ -8,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 RESULTS = HERE.parent
 sys.path[:0] = [str(path) for path in (RESULTS / "iri_packages").glob("*.whl")]
 from rdflib import OWL, RDF, URIRef
-from update_ltm import read_graph, rename, rows
+from update_ltm import read_graph, rows
 
 
 def declarations(graph):
@@ -16,71 +15,57 @@ def declarations(graph):
             for subject in graph.subjects(RDF.type, kind) if isinstance(subject, URIRef)}
 
 
-def audit(early, later):
+def audit(early):
     records = rows(HERE / "iri.tsv")
     mapping = {row["old_iri"]: row["new_iri"] for row in records}
-    assert len(mapping) == len(records) == 1913
+    assert len(mapping) == len(records) == 923
     assert all(old != new for old, new in mapping.items())
     assert not mapping.keys() & set(mapping.values())
-    graphs = [read_graph(path) for path in (
-        early, later,
-        RESULTS / "2026-11-26-ltm-iri-step1/Signals_iri_step1.owl",
-        RESULTS / "2026-11-26-ltm-iri-step2/Signals_iri_step2.owl",
-        RESULTS / "2026-11-26-ltm-iri-final/Signals_final.owl",
-        RESULTS / "2026-11-26-ltm-comments/Signals_comments.owl",
-        RESULTS / "2026-11-26-ltm-mpsa-catalog/set-1/LTM.owl")]
-    # Четыре адреса относятся к этапу после 21 замены и до следующих 67.
-    journal = RESULTS / "2026-11-26-ltm-mpsa-catalog/ltm_iri_renames.tsv"
-    with journal.open(encoding="utf-8-sig", newline="") as stream:
-        prefix = "http://company.classification/ltm#"
-        intermediate_mapping = {prefix + row["old_ltm_local"]: prefix + row["new_ltm_local"]
-                                for row in csv.DictReader(stream, delimiter="\t")}
-    reconstructed = rename(graphs[-2], intermediate_mapping)
-    observed = {str(term) for graph in graphs for triple in graph for term in triple
-                if isinstance(term, URIRef)}
-    intermediate = set(mapping) - observed
-    observed.update(str(term) for triple in reconstructed for term in triple if isinstance(term, URIRef))
-    assert set(mapping) <= observed
-    current = declarations(graphs[-1])
-    old = declarations(graphs[0])
+    source = read_graph(early)
+    target = read_graph(RESULTS / "2026-11-26-ltm-mpsa-catalog/set-1/LTM.owl")
+    source_iris = {str(term) for triple in source for term in triple if isinstance(term, URIRef)}
+    assert set(mapping) <= source_iris
+    assert "http://company.classification/ltm#class_signal_fire-alarm" not in mapping
+    assert mapping["http://company.classification/signals#fireAlarm"] == (
+        "http://company.classification/ltm#class_signals_signal_fire-alarm-trigger")
+    pair_rows = [line.split(" -> ") for line in
+                 (HERE / "pairs_signals_original.txt").read_text(encoding="utf-8").splitlines()]
+    assert dict(pair_rows) == mapping
+    current = declarations(target)
+    original = declarations(source)
     deleted = {row["iri"] for row in rows(HERE / "deleted.tsv")}
-    retained = {iri: mapping.get(iri, iri) for iri in old if iri not in deleted}
+    retained = {iri: mapping.get(iri, iri) for iri in original if iri not in deleted}
     assert len(retained) == len(set(retained.values())) == 920
     assert set(retained.values()) == set(current)
-    assert all(old[iri] == current[target] for iri, target in retained.items())
-    assert len(set(old) & deleted) == 9
+    assert all(original[iri] == current[new] for iri, new in retained.items())
+    assert len(set(original) & deleted) == 9
     assert not set(current) & mapping.keys()
-    all_current_terms = {str(term) for triple in graphs[-1] for term in triple if isinstance(term, URIRef)}
-    absent_targets = set(mapping.values()) - all_current_terms
-    assert absent_targets <= deleted
-    styled = sorted(iri for iri in old if iri.split("#")[-1].startswith(("class_", "attr_", "link_", "attribute_")))
+    target_iris = {str(term) for triple in target for term in triple if isinstance(term, URIRef)}
+    assert set(mapping.values()) - target_iris <= deleted
     report = [
-        "Проверка опубликованной таблицы iri.txt — 30 ноября 2026 года", "",
-        "old_iri содержит адреса нескольких исторических версий самостоятельной ЛТМ.",
-        "В таблице 1913 уникальных исходных адресов. Каждый ведёт сразу к конечному адресу.",
+        "Проверка таблицы перехода исходной Signals — 30 ноября 2026 года", "",
+        "Таблица iri.txt построена по накопленным pairs и отфильтрована по исходной Signals.",
+        "В таблице 923 уникальных исходных адреса. Каждый old_iri существует в исходном RDF-графе.",
+        "Промежуточные адреса, отсутствующие в исходной Signals, исключены.",
         "Повторяющихся old_iri, тождественных замен, цепочек и циклов нет.",
-        "Конечных актуальных IRI сущностей в столбце old_iri нет.",
-        "Все 1913 исходных адресов подтверждены сохранёнными моделями и промежуточным этапом.",
-        f"Адресов из реконструированного этапа после 21 замены: {len(intermediate)}.", "",
-        "Самая ранняя Signals содержит 929 сущностей.",
+        "pairs_signals_original.txt содержит те же 923 пары в формате старый IRI -> конечный IRI.", "",
+        "Проверенный пример:",
+        "http://company.classification/signals#fireAlarm",
+        "  -> http://company.classification/ltm#class_signals_signal_fire-alarm-trigger", "",
+        "class_signal_fire-alarm был промежуточным адресом и исключён из old_iri.",
+        "Все 920 сохранённых сущностей исходной Signals сопоставлены один к одному.",
+        "Типы классов, объектных свойств и свойств данных совпадают с конечной моделью.",
         "Девять удалённых сущностей присутствуют в журнале удалений.",
-        "Все 920 сохранённых сущностей сопоставлены с актуальными IRI один к одному.",
-        "Типы классов, объектных свойств и свойств данных при сопоставлении совпадают.",
-        f"Сущностей с фрагментами class_/attr_/link_/attribute_ уже в ранней Signals: {len(styled)}.",
-        "Их исходные адреса:", *styled, "",
-        "Два отсутствующих в актуальной модели конечных адреса относятся к удалениям:",
-        *sorted(absent_targets), "",
-        "Эти строки поддерживают историю переименования. Удаления применяются следующим шагом.",
-        "PASS — происхождение адресов, конечные IRI, полнота ранней Signals и типы сущностей.",
+        "Две строки переименования удаляемых сущностей используются перед применением удалений.",
+        "Ещё одна строка переводит IRI самой онтологии signals в ltm.",
+        "PASS — исходные IRI, пример fireAlarm, pairs, конечные IRI и полнота сопоставления.",
     ]
-    path = HERE / "iri_audit.txt"
-    path.write_text("\n".join(report) + "\n", encoding="utf-8")
-    print("\n".join(report[:17]))
+    (HERE / "iri_audit.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+    print("\n".join(report))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("early", type=Path)
-    parser.add_argument("later", type=Path)
     args = parser.parse_args()
-    audit(args.early, args.later)
+    audit(args.early)
