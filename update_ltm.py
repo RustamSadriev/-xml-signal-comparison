@@ -1,5 +1,6 @@
 """Обновить самостоятельную ЛТМ по текстовым таблицам рядом со скриптом."""
 import argparse
+import ast
 import csv
 import hashlib
 import re
@@ -16,6 +17,25 @@ NAME_PROPERTIES = {RDFS.label, RDFS.comment}
 
 
 def rows(path):
+    tuple_path = path.with_suffix(".txt")
+    if tuple_path.exists():
+        try:
+            table = ast.literal_eval(tuple_path.read_text(encoding="utf-8-sig"))
+        except (ValueError, SyntaxError) as error:
+            raise ValueError(f"Ошибка записи кортежей в {tuple_path.name}: {error}") from error
+        if not isinstance(table, (list, tuple)) or not table:
+            raise ValueError(f"В {tuple_path.name} нужен список кортежей с заголовком.")
+        fields = table[0]
+        if (not isinstance(fields, tuple) or not all(isinstance(field, str) for field in fields)
+                or not fields or len(fields) != len(set(fields))):
+            raise ValueError(f"Первый кортеж {tuple_path.name} должен содержать названия полей.")
+        result = []
+        for index, values in enumerate(table[1:], start=2):
+            if (not isinstance(values, tuple) or len(values) != len(fields)
+                    or not all(isinstance(value, str) for value in values)):
+                raise ValueError(f"Ошибка в кортеже {index} файла {tuple_path.name}.")
+            result.append(dict(zip(fields, values)))
+        return result
     with path.open(encoding="utf-8-sig", newline="") as stream:
         return list(csv.DictReader(stream, delimiter="\t"))
 

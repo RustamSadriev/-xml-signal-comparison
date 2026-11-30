@@ -28,6 +28,10 @@ def write_table(name, fields, rows):
         writer = csv.DictWriter(stream, fieldnames=fields, delimiter="\t", lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+    text = "# Первый кортеж задаёт названия полей. Далее идут строки данных.\n[\n"
+    text += "    " + repr(tuple(fields)) + ",\n"
+    text += "".join("    " + repr(tuple(str(row[field]) for field in fields)) + ",\n" for row in rows)
+    (HERE / Path(name).with_suffix(".txt")).write_text(text + "]\n", encoding="utf-8")
 
 
 def load_history_module():
